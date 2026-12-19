@@ -82,10 +82,27 @@ The background task restarts the local app if it stops. Server logs are saved un
 ## Project structure
 
 ```text
-app.py                 Flask app, local SQLite storage, and checking logic
-start_scam_shield.ps1  Windows local server and browser auto-start
-static/
-  script.js            Browser interactions and certificate-image OCR
-  style.css            App styles
-templates/             Flask HTML templates
+.
+├── .vscode/
+│   └── settings.json       VS Code workspace settings
+├── static/
+│   ├── script.js           Browser interactions and certificate-image OCR
+│   └── style.css           App styles
+├── templates/
+│   ├── base.html           Shared page layout and navigation
+│   ├── check.html          Scam-check form
+│   ├── dashboard.html      Dashboard
+│   ├── history.html        Check history
+│   ├── index.html          Home page
+│   └── reports.html        Community reports
+├── .gitignore              Generated and local-only files excluded from Git
+├── app.py                  Flask app, SQLite storage, and checking logic
+├── database.db             Local SQLite database (created when the app runs)
+├── README.md               Setup, usage, deployment, and project guide
+├── requirements.txt        Python dependencies
+└── start_scam_shield.ps1   Windows local server and browser auto-start
 ```
+
+VS Code Explorer hides the local virtual environment and Python cache files.
+The local `database.db` remains visible so it can be opened with a SQLite viewer;
+the app creates it automatically and it is excluded from Git.
