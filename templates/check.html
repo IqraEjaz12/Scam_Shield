@@ -16,6 +16,11 @@
     </select>
     <label for="value" id="valueLabel">Website address</label>
     <input id="value" class="form-control" type="text" maxlength="2048" placeholder="e.g. company-careers.com" autocomplete="off" spellcheck="false">
+    <div id="officialUrlBox" class="form-group official-url-box hidden">
+      <label for="officialUrl">Known official website <span class="muted">(optional)</span></label>
+      <input id="officialUrl" class="form-control" type="text" maxlength="2048" placeholder="e.g. https://company.com" autocomplete="url" spellcheck="false">
+      <p class="official-url-note">Enter an official address you already trust. Scam Shield compares hostnames only and does not open either website.</p>
+    </div>
     <div id="certificateBox" class="certificate-box hidden">
       <p class="certificate-option-note">Enter a certificate ID above, or upload a clear certificate photo below. Either option works.</p>
       <div class="upload-divider"><span>OR UPLOAD A CERTIFICATE PHOTO</span></div>

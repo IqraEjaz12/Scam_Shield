@@ -16,10 +16,13 @@ const ocrStatus = document.getElementById("ocrStatus");
 const imagePreviewBox = document.getElementById("imagePreviewBox");
 const imagePreview = document.getElementById("imagePreview");
 const imageName = document.getElementById("imageName");
+const officialUrlBox = document.getElementById("officialUrlBox");
+const officialUrlEl = document.getElementById("officialUrl");
 let previewUrl = "";
 let ocrSequence = 0;
 let tesseractPromise;
 let ocrConfidence = 100;
+let certificateImageUploaded = false;
 
 const fields = {
   url: {
@@ -45,6 +48,7 @@ function resetCertificateImage() {
   certificateImage.value = "";
   certificateText.value = "";
   ocrConfidence = 100;
+  certificateImageUploaded = false;
   ocrStatus.textContent = "";
   imagePreviewBox.classList.add("hidden");
   if (previewUrl) URL.revokeObjectURL(previewUrl);
@@ -56,11 +60,15 @@ function updateCheckFields() {
   valueLabel.textContent = field.label;
   valueEl.placeholder = field.placeholder;
   valueEl.inputMode = field.inputMode;
+  if (officialUrlBox) {
+    officialUrlBox.classList.toggle("hidden", typeEl.value !== "url");
+  }
   certificateBox.classList.toggle("hidden", typeEl.value !== "certificate");
 }
 
 typeEl.addEventListener("change", () => {
   valueEl.value = "";
+  if (officialUrlEl) officialUrlEl.value = "";
   extraEl.value = "";
   resetCertificateImage();
   updateCheckFields();
@@ -94,7 +102,9 @@ function findCertificateId(text) {
   const genericLabel = text.match(/\b(?:ID|No\.?|Number)\s*[:#-]\s*([A-Z0-9][A-Z0-9/_-]{3,})\b/i);
   if (genericLabel) return genericLabel[1].replace(/[-_/]+$/, "");
   const prefixed = text.match(/\b(?:CERT(?:IFICATE)?|CRED|INTERN)[\s:#-]*[A-Z0-9][A-Z0-9/_-]{2,}\b/i);
-  return prefixed ? prefixed[0].replace(/[:#\s]/g, "") : "";
+  if (!prefixed) return "";
+  const candidate = prefixed[0].replace(/[:#\s]/g, "");
+  return /[\d/_-]/.test(candidate) ? candidate : "";
 }
 
 certificateImage.addEventListener("change", async () => {
@@ -112,6 +122,7 @@ certificateImage.addEventListener("change", async () => {
     return;
   }
 
+  certificateImageUploaded = true;
   const sequence = ocrSequence;
   previewUrl = URL.createObjectURL(file);
   imagePreview.src = previewUrl;
@@ -141,7 +152,7 @@ certificateImage.addEventListener("change", async () => {
       if (extractedId && !valueEl.value.trim()) valueEl.value = extractedId;
       ocrStatus.textContent = certificateText.value
         ? `Text recognized${extractedId ? ` · ID: ${extractedId}` : " · No clear ID found; review the text"}.`
-        : "No text could be read from this image. Try a clearer photo or enter the ID manually.";
+        : "No text could be read from the image. Try a clearer photo; an unreadable image will need review.";
     } finally {
       await worker.terminate();
     }
@@ -235,7 +246,7 @@ checkButton.addEventListener("click", async () => {
   const scannedText = typeEl.value === "certificate" ? certificateText.value.trim() : "";
   formMessage.textContent = "";
   formMessage.classList.remove("error-message");
-  if (!value && !scannedText) {
+  if (!value && !scannedText && !certificateImageUploaded) {
     showError(typeEl.value === "certificate"
       ? "Enter the certificate ID above or upload a certificate image below."
       : "Enter something to check first.");
@@ -253,9 +264,11 @@ checkButton.addEventListener("click", async () => {
       body: JSON.stringify({
         type: typeEl.value,
         value,
+        official_url: typeEl.value === "url" && officialUrlEl ? officialUrlEl.value.trim() : "",
         extra: extraEl.value.trim(),
         certificate_text: scannedText,
-        ocr_confidence: scannedText ? ocrConfidence : 100
+        ocr_confidence: certificateImageUploaded ? ocrConfidence : 100,
+        certificate_image_uploaded: certificateImageUploaded
       })
     });
     const data = await response.json();

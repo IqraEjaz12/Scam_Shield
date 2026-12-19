@@ -6,14 +6,14 @@ Scam Shield is a Flask web app for checking suspicious website URLs, email addre
 
 ## Features
 
-- Check URLs for warning signs such as HTTP connections, numeric IP addresses, shortened links, unusual domains, and flagged keywords.
+- Check URLs for warning signs such as HTTP connections, numeric IP addresses, shortened links, unusual domains, and flagged keywords. Optionally compare the entered hostname with an official URL you already trust; Scam Shield does not open or fetch websites.
 - Score malformed email formats as high risk and review valid addresses for signals such as disposable or free email providers. A format warning alone does not prove fraud.
-- Check internship certificate IDs against locally stored certificate records. You can also upload a certificate image for in-browser text recognition and review the extracted text before scanning.
+- Check internship certificate IDs against locally stored certificate records. OCR flags readable non-internship images, certificate ID/name mismatches, and explicit fee/job guarantees as high risk; an ID missing from local records or unclear OCR needs review, not an automatic fraud verdict.
 - See a risk score, verdict, and explanations for findings.
-- Save check history and submit, review, or delete community reports.
+- Save check history and submit, review, or delete community reports. Certificate reports can include a public JPG, PNG, or WebP image (up to 8 MB), even without a certificate ID.
 - View dashboard statistics and recent activity.
 
-Checks use local heuristics and data saved in this app; they do not query an external threat-intelligence service. Scores are indicators and can produce false positives or miss scams.
+Checks use local heuristics and data saved in this app; they do not query an external threat-intelligence service. A hostname match only compares the two URLs and does not prove a site is authentic or safe. Scores are indicators and can produce false positives or miss scams.
 
 ## Requirements
 
@@ -56,7 +56,7 @@ The messages about HTTP and numeric IP addresses describe the **URL entered into
 
 See Render's [Flask deployment guide](https://render.com/docs/deploy-flask) and [custom domain guide](https://render.com/docs/custom-domains) for the current dashboard and DNS instructions.
 
-The deployment uses a separate database from your local `database.db`. Its check history and community reports are shared with visitors to the public site; there are no user accounts or per-user privacy controls. Do not submit passwords, payment details, private documents, or other sensitive information. Keep the persistent disk attached so saved data survives service restarts.
+The deployment uses a separate database from your local `database.db`. Its check history, community reports, and attached certificate images are shared with visitors to the public site; there are no user accounts or per-user privacy controls. Do not submit passwords, payment details, private documents, or other sensitive information. Keep the persistent disk attached so saved data survives service restarts.
 
 Any visitor can delete a report from the Community reports page. Deletion is permanent.
 
@@ -77,7 +77,7 @@ The background task restarts the local app if it stops. Server logs are saved un
 
 ## Privacy notes
 
-- Certificate images are processed in the browser and are not uploaded. Recognized text is sent to the local app for analysis.
+- Certificate images used for scanner OCR are processed in the browser and are not uploaded. Images attached to community reports are stored in the shared database and shown publicly; redact personal details before uploading.
 - OCR loads Tesseract.js and its English language data from the internet. You can enter a certificate ID manually instead.
 - Do not submit passwords, one-time codes, banking details, or other sensitive personal information.
 
@@ -88,6 +88,7 @@ The background task restarts the local app if it stops. Server logs are saved un
 ├── .vscode/
 │   └── settings.json       VS Code workspace settings
 ├── static/
+│   ├── reports.js          Community report image upload interactions
 │   ├── script.js           Browser interactions and certificate-image OCR
 │   └── style.css           App styles
 ├── templates/
@@ -97,6 +98,11 @@ The background task restarts the local app if it stops. Server logs are saved un
 │   ├── history.html        Check history
 │   ├── index.html          Home page
 │   └── reports.html        Community reports
+├── tests/
+│   ├── test_certificate_image_risk.py Certificate image risk tests
+│   ├── test_email_risk.py  Email risk behavior tests
+│   ├── test_report_images.py Community certificate image tests
+│   └── test_url_official_domain.py Official URL comparison tests
 ├── .gitignore              Generated and local-only files excluded from Git
 ├── app.py                  Flask app, SQLite storage, and checking logic
 ├── database.db             Local SQLite database (created when the app runs)

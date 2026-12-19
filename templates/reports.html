@@ -8,15 +8,30 @@
 <section class="report-layout">
   <div class="panel report-form-panel">
     <div class="panel-heading"><div><p class="eyebrow">SUBMIT A REPORT</p><h2>Help flag a suspicious item</h2></div><span class="report-form-icon">＋</span></div>
-    <form method="post" action="{{ url_for('reports_page') }}">
+    <form id="communityReportForm" method="post" action="{{ url_for('reports_page') }}" enctype="multipart/form-data">
       <label for="reportType">Item type</label>
       <select id="reportType" name="type" class="form-control" required>
         <option value="">Choose a type</option><option value="url">Website URL</option><option value="email">Email address</option><option value="certificate">Certificate ID</option>
       </select>
-      <label for="reportValue">Website, email, or ID</label>
-      <input id="reportValue" name="value" class="form-control" maxlength="2048" required placeholder="Enter the suspicious item">
+      <label for="reportValue">Website, email, or certificate ID</label>
+      <input id="reportValue" name="value" class="form-control" maxlength="2048" required placeholder="Enter the suspicious item (or attach a certificate image)">
       <label for="reportDescription">What happened? <span class="muted">(optional)</span></label>
       <textarea id="reportDescription" name="description" class="form-control" maxlength="1000" rows="4" placeholder="Avoid sharing passwords, codes, or private information."></textarea>
+      <div id="certificateUploadBox" class="certificate-upload-box hidden">
+        <label for="certificateReportImage">Certificate image <span class="muted">(optional)</span></label>
+        <label class="upload-zone" for="certificateReportImage">
+          <span class="upload-icon" aria-hidden="true">↑</span>
+          <span><strong>Attach a certificate image</strong><small>JPG, PNG or WebP · up to 8 MB</small></span>
+        </label>
+        <input id="certificateReportImage" class="file-input" type="file" name="certificate_image" accept="image/jpeg,image/png,image/webp">
+        <div id="certificateReportPreview" class="image-preview hidden">
+          <img id="certificateReportPreviewImage" alt="Selected certificate preview">
+          <span id="certificateReportFileName"></span>
+          <button id="removeCertificateReportImage" class="remove-image" type="button" aria-label="Remove selected certificate image">×</button>
+        </div>
+        <p id="certificateReportImageMessage" class="form-message error-message" role="status" aria-live="polite"></p>
+        <p class="privacy-note"><span>◈</span> This image will be visible to everyone. Redact names, certificate IDs, signatures, and other personal details before uploading.</p>
+      </div>
       <button class="button button-primary report-submit" type="submit">Submit report <span>→</span></button>
     </form>
     <p class="privacy-note"><span>◈</span> Reports are stored locally. Do not include passwords, phone numbers, or sensitive personal information.</p>
@@ -46,9 +61,9 @@
     <span class="result-count">{{ reports|length }} shown</span>
   </div>
   {% if reports %}
-  <div class="table-wrap"><table><thead><tr><th>REPORTED ITEM</th><th>TYPE</th><th>COMMUNITY NOTE</th><th>REPORTED AT</th><th>ACTIONS</th></tr></thead><tbody>
+  <div class="table-wrap"><table><thead><tr><th>REPORTED ITEM</th><th>TYPE</th><th>CERTIFICATE EVIDENCE</th><th>COMMUNITY NOTE</th><th>REPORTED AT</th><th>ACTIONS</th></tr></thead><tbody>
     {% for report in reports %}
-    <tr><td class="value-cell">{{ report.value }}</td><td><span class="type-chip">{{ report.type }}</span></td><td class="description-cell">{{ report.description or 'No description provided' }}</td><td class="time-cell">{{ report.created_at }}</td><td><form method="post" action="{{ url_for('delete_report', report_id=report.id) }}" onsubmit="return confirm('Delete this report? This cannot be undone.');"><button class="button button-danger" type="submit">Delete</button></form></td></tr>
+    <tr><td class="value-cell">{{ report.value }}</td><td><span class="type-chip">{{ report.type }}</span></td><td class="report-evidence-cell">{% if report.has_image %}<a href="{{ url_for('report_certificate_image', report_id=report.id) }}" target="_blank" rel="noopener"><img src="{{ url_for('report_certificate_image', report_id=report.id) }}" alt="Certificate image evidence for report {{ report.id }}" loading="lazy"></a>{% else %}<span class="muted">—</span>{% endif %}</td><td class="description-cell">{{ report.description or 'No description provided' }}</td><td class="time-cell">{{ report.created_at }}</td><td><form method="post" action="{{ url_for('delete_report', report_id=report.id) }}" onsubmit="return confirm('Delete this report? This cannot be undone.');"><button class="button button-danger" type="submit">Delete</button></form></td></tr>
     {% endfor %}
   </tbody></table></div>
   {% else %}
@@ -56,3 +71,4 @@
   {% endif %}
 </section>
 {% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='reports.js') }}" defer></script>{% endblock %}

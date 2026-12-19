@@ -8,7 +8,16 @@ import secrets
 import sqlite3
 from urllib.parse import urlparse
 
-from flask import Flask, flash, jsonify, redirect, render_template, request, url_for
+from flask import (
+    Flask,
+    Response,
+    flash,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    url_for,
+)
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -17,6 +26,9 @@ DB = Path(os.environ.get("SCAM_SHIELD_DB_PATH", BASE_DIR / "database.db"))
 app = Flask(__name__)
 app.secret_key = os.environ.get("SCAM_SHIELD_SECRET") or secrets.token_hex(32)
 app.config["MAX_CONTENT_LENGTH"] = 32 * 1024
+app.config["TEMPLATES_AUTO_RELOAD"] = True
+MAX_REPORT_IMAGE_BYTES = 8 * 1024 * 1024
+MAX_REPORT_REQUEST_BYTES = MAX_REPORT_IMAGE_BYTES + 32 * 1024
 
 
 def get_db():
@@ -49,6 +61,8 @@ def init_db():
                 type TEXT NOT NULL,
                 value TEXT NOT NULL,
                 description TEXT,
+                certificate_image BLOB,
+                certificate_image_mimetype TEXT,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
 
@@ -63,6 +77,15 @@ def init_db():
             );
             """
         )
+        report_columns = {
+            row["name"] for row in conn.execute("PRAGMA table_info(reports)")
+        }
+        if "certificate_image" not in report_columns:
+            conn.execute("ALTER TABLE reports ADD COLUMN certificate_image BLOB")
+        if "certificate_image_mimetype" not in report_columns:
+            conn.execute(
+                "ALTER TABLE reports ADD COLUMN certificate_image_mimetype TEXT"
+            )
         columns = {
             row["name"] for row in conn.execute("PRAGMA table_info(checks)")
         }
@@ -141,7 +164,30 @@ def is_valid_email(email):
     )
 
 
-def check_url(raw):
+def certificate_image_mimetype(image_data):
+    if image_data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if image_data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if (
+        len(image_data) >= 12
+        and image_data[:4] == b"RIFF"
+        and image_data[8:12] == b"WEBP"
+    ):
+        return "image/webp"
+    return None
+
+
+def normalize_host(host):
+    try:
+        host = host.encode("idna").decode("ascii")
+    except UnicodeError:
+        pass
+    host = host.lower().rstrip(".")
+    return host[4:] if host.startswith("www.") else host
+
+
+def check_url(raw, official_url=""):
     if len(raw) > 2048:
         return 100, ["URL is longer than the 2,048-character limit."]
     parsed, host = parse_url(raw)
@@ -153,6 +199,25 @@ def check_url(raw):
     reason = in_blacklist("url", blacklist_host)
     if reason:
         return 100, ["Blocklist match: " + reason]
+
+    if official_url:
+        _, official_host = parse_url(official_url)
+        if official_host is None:
+            return 100, ["The official website URL format is invalid."]
+        normalized_host = normalize_host(host)
+        normalized_official_host = normalize_host(official_host)
+        if (
+            normalized_host == normalized_official_host
+            or normalized_host.endswith("." + normalized_official_host)
+        ):
+            reasons.append(
+                f"Official domain match: {host} matches the supplied official domain {official_host}."
+            )
+        else:
+            score = 70
+            reasons.append(
+                f"Official domain mismatch: {host} does not match the supplied official domain {official_host}."
+            )
 
     if parsed.scheme != "https":
         score += 20
@@ -255,11 +320,42 @@ def extract_certificate_id(text):
         text,
         re.IGNORECASE,
     )
-    return prefixed.group(0).strip(" :#").upper() if prefixed else ""
+    if prefixed:
+        candidate = prefixed.group(0).strip(" :#").upper()
+        if re.search(r"[\d/_-]", candidate):
+            return candidate
+    return ""
 
 
 def check_certificate(cert_id, name, certificate_text="", ocr_confidence=100):
     certificate_text = certificate_text.strip()
+    if certificate_text:
+        internship_terms = re.search(
+            r"\b(?:intern(?:ship)?s?|interned|interning)\b|"
+            r"\bindustrial\s+training\b",
+            certificate_text,
+            re.IGNORECASE,
+        )
+        certificate_terms = re.search(
+            r"\b(?:certificate|certification|certify|certifies|certified|"
+            r"completion|completed|awarded)\b",
+            certificate_text,
+            re.IGNORECASE,
+        )
+        if not internship_terms:
+            if ocr_confidence < 45:
+                return 45, [
+                    f"Low OCR confidence: the image text recognition confidence was {round(ocr_confidence)}%, so extracted text may be inaccurate.",
+                    "Could not confirm the document is an internship certificate: OCR did not clearly identify internship wording.",
+                ]
+            return 100, [
+                "Uploaded image does not appear to be an internship certificate: readable text contains no internship wording."
+            ]
+        if not certificate_terms:
+            return 45, [
+                "Could not confirm the document is an internship certificate: internship wording was found, but no certificate or completion wording was recognized."
+            ]
+
     extracted_id = extract_certificate_id(certificate_text)
     if not cert_id:
         cert_id = extracted_id
@@ -268,7 +364,7 @@ def check_certificate(cert_id, name, certificate_text="", ocr_confidence=100):
 
     score, reasons = 0, []
     if cert_id and extracted_id and cert_id.casefold() != extracted_id.casefold():
-        score += 40
+        score = max(score, 70)
         reasons.append(
             f"Certificate ID mismatch: the entered ID {cert_id} differs from the ID read from the image ({extracted_id})."
         )
@@ -281,7 +377,7 @@ def check_certificate(cert_id, name, certificate_text="", ocr_confidence=100):
             ).fetchone()
 
     if not row:
-        score = 45
+        score = max(score, 45)
         if cert_id:
             reasons.append(
                 f"Certificate ID not found in local records: {cert_id}."
@@ -295,14 +391,14 @@ def check_certificate(cert_id, name, certificate_text="", ocr_confidence=100):
             "Local record match: this entry has not been independently verified with the certificate issuer."
         )
         if name and name.strip().casefold() != row["student_name"].casefold():
-            score += 55
+            score = max(score, 70)
             reasons.append(
                 f"Student name mismatch: the entered name ({name.strip()}) does not match the local record ({row['student_name']})."
             )
 
     if certificate_text:
         if ocr_confidence < 45:
-            score += 15
+            score = max(score, 45)
             reasons.append(
                 f"Low OCR confidence: the image text recognition confidence was {round(ocr_confidence)}%, so extracted text may be inaccurate."
             )
@@ -318,7 +414,7 @@ def check_certificate(cert_id, name, certificate_text="", ocr_confidence=100):
         )
         for phrase, explanation in suspicious_phrases:
             if phrase in lowered_text:
-                score += 20
+                score = max(score + 20, 60)
                 reasons.append(explanation)
 
         extracted_emails = sorted(set(re.findall(
@@ -363,6 +459,18 @@ def explain_findings(kind, reasons, certificate_text=""):
             "The website connection is not encrypted. This alone does not prove a scam, "
             "but it can expose information you submit.",
             "Do not enter passwords, payment details, or personal documents on this page.",
+        ),
+        (
+            "Official domain mismatch:",
+            "URL does not match the supplied official website",
+            "This URL's hostname does not match the official website URL you entered. That is a strong impersonation warning, but verify the correct domain independently.",
+            "Do not sign in or share information through this link. Type the official address yourself.",
+        ),
+        (
+            "Official domain match:",
+            "URL hostname matches the supplied official website",
+            "The hostname matches the official URL you supplied, but this comparison does not verify the site's content, ownership, or safety.",
+            "Continue checking the other warnings and confirm the address through a trusted source.",
         ),
         (
             "The website uses a numeric IP address",
@@ -453,6 +561,24 @@ def explain_findings(kind, reasons, certificate_text=""):
             "Certificate ID not found in local records",
             "This application's local certificate table has no matching record. It is not a connection to a worldwide issuer database, so absence is not proof of forgery.",
             "Contact the certificate issuer using contact information found independently and ask it to confirm the ID.",
+        ),
+        (
+            "Uploaded image does not appear to be an internship certificate:",
+            "Image does not look like an internship certificate",
+            "The readable text contains no internship wording. This flags a mismatch with the selected document type, not proof that the image is fraudulent.",
+            "Upload an internship certificate or verify the document type and issuer independently.",
+        ),
+        (
+            "Could not confirm the document is an internship certificate:",
+            "Internship certificate type could not be confirmed",
+            "Some internship-related text was found, but the scanner could not confirm that this is a certificate or completion document.",
+            "Upload a clear image showing the full certificate title and details, then verify it with the issuer.",
+        ),
+        (
+            "Could not read text from uploaded certificate image:",
+            "Certificate image could not be verified",
+            "The OCR could not read enough text to determine whether this image is an internship certificate.",
+            "Upload a sharp, well-lit image with the full document in frame, or enter its certificate ID manually.",
         ),
         (
             "Could not identify a certificate ID in the image",
@@ -764,14 +890,19 @@ def history_page():
 @app.route("/reports", methods=["GET", "POST"])
 def reports_page():
     if request.method == "POST":
+        request.max_content_length = MAX_REPORT_REQUEST_BYTES
         kind = request.form.get("type", "")
         value = request.form.get("value", "").strip()
         description = request.form.get("description", "").strip()
+        image_file = request.files.get("certificate_image")
+        has_image_upload = bool(image_file and image_file.filename)
+        image_data = None
+        image_mimetype = None
         error = None
 
         if kind not in ("url", "email", "certificate"):
             error = "Select a valid report type."
-        elif not value:
+        elif not value and not (kind == "certificate" and has_image_upload):
             error = "Enter the item you want to report."
         elif len(value) > 2048 or len(description) > 1000:
             error = "The input exceeds the allowed length."
@@ -788,13 +919,36 @@ def reports_page():
         elif len(value) > 100:
             error = "The certificate ID is too long."
 
+        if not error and has_image_upload:
+            if kind != "certificate":
+                error = "Certificate images can only be attached to certificate reports."
+            else:
+                image_data = image_file.stream.read(MAX_REPORT_IMAGE_BYTES + 1)
+                if len(image_data) > MAX_REPORT_IMAGE_BYTES:
+                    error = "Certificate images must be 8 MB or smaller."
+                else:
+                    image_mimetype = certificate_image_mimetype(image_data)
+                    if image_mimetype is None:
+                        error = "Choose a valid JPG, PNG, or WebP certificate image."
+
+        if not error and kind == "certificate" and not value:
+            value = "Certificate image"
+
         if error:
             flash(error, "error")
         else:
             with closing(get_db()) as conn:
                 conn.execute(
-                    "INSERT INTO reports (type, value, description) VALUES (?, ?, ?)",
-                    (kind, value.lower(), description),
+                    "INSERT INTO reports "
+                    "(type, value, description, certificate_image, certificate_image_mimetype) "
+                    "VALUES (?, ?, ?, ?, ?)",
+                    (
+                        kind,
+                        value.lower(),
+                        description,
+                        image_data,
+                        image_mimetype,
+                    ),
                 )
                 conn.commit()
             flash("Report saved. Thanks for helping the community.", "success")
@@ -806,6 +960,7 @@ def reports_page():
         kind = "all"
     sql = (
         "SELECT id, type, value, description, "
+        "certificate_image IS NOT NULL AS has_image, "
         "datetime(created_at, 'localtime') AS created_at FROM reports WHERE 1 = 1"
     )
     params = []
@@ -827,6 +982,26 @@ def reports_page():
         selected_type=kind,
         search_query=query,
     )
+
+
+@app.get("/reports/<int:report_id>/image")
+def report_certificate_image(report_id):
+    with closing(get_db()) as conn:
+        report = conn.execute(
+            "SELECT certificate_image, certificate_image_mimetype "
+            "FROM reports WHERE id = ?",
+            (report_id,),
+        ).fetchone()
+    if report is None or report["certificate_image"] is None:
+        return "Report image not found.", 404
+
+    response = Response(
+        report["certificate_image"], mimetype=report["certificate_image_mimetype"]
+    )
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Content-Disposition"] = "inline"
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @app.post("/reports/<int:report_id>/delete")
@@ -854,6 +1029,8 @@ def api_check():
     extra = data.get("extra", "")
     certificate_text = data.get("certificate_text", "")
     ocr_confidence = data.get("ocr_confidence", 100)
+    certificate_image_uploaded = data.get("certificate_image_uploaded", False)
+    official_url = data.get("official_url", "")
     if kind not in ("url", "email", "certificate"):
         return jsonify({"error": "Select a valid check type."}), 400
     if not isinstance(value, str):
@@ -862,6 +1039,12 @@ def api_check():
         return jsonify({"error": "The student name must be text."}), 400
     if not isinstance(certificate_text, str):
         return jsonify({"error": "The recognized certificate text is invalid."}), 400
+    if not isinstance(certificate_image_uploaded, bool):
+        return jsonify({"error": "The certificate image status is invalid."}), 400
+    if certificate_image_uploaded and kind != "certificate":
+        return jsonify({"error": "Certificate images can only be used for certificate checks."}), 400
+    if not isinstance(official_url, str):
+        return jsonify({"error": "The official website URL must be text."}), 400
     if (
         isinstance(ocr_confidence, bool)
         or not isinstance(ocr_confidence, (int, float))
@@ -872,8 +1055,18 @@ def api_check():
     value = value.strip()
     extra = extra.strip()
     certificate_text = certificate_text.strip()
-    if len(value) > 2048 or len(extra) > 120 or len(certificate_text) > 10000:
+    official_url = official_url.strip()
+    if (
+        len(value) > 2048
+        or len(official_url) > 2048
+        or len(extra) > 120
+        or len(certificate_text) > 10000
+    ):
         return jsonify({"error": "The input exceeds the allowed length."}), 400
+    if official_url and kind != "url":
+        return jsonify({"error": "An official website URL can only be used for URL checks."}), 400
+    if official_url and parse_url(official_url)[0] is None:
+        return jsonify({"error": "Enter a valid official website URL, or leave it blank."}), 400
     if kind == "url" and not value:
         return jsonify({"error": "Enter a website URL."}), 400
     if kind == "url" and parse_url(value)[0] is None:
@@ -882,11 +1075,16 @@ def api_check():
         return jsonify({"error": "Enter an email address."}), 400
     if kind == "certificate" and len(value) > 100:
         return jsonify({"error": "The certificate ID is too long."}), 400
-    if kind == "certificate" and not value and not certificate_text:
+    if (
+        kind == "certificate"
+        and not value
+        and not certificate_text
+        and not certificate_image_uploaded
+    ):
         return jsonify({"error": "Enter a certificate ID or upload a certificate image."}), 400
 
     if kind == "url":
-        score, reasons = check_url(value)
+        score, reasons = check_url(value, official_url)
     elif kind == "email":
         score, reasons = check_email(value)
     else:
@@ -894,9 +1092,23 @@ def api_check():
             value = extract_certificate_id(certificate_text)
         if len(value) > 100:
             return jsonify({"error": "The certificate ID is too long."}), 400
-        score, reasons = check_certificate(
-            value, extra, certificate_text, ocr_confidence
-        )
+        if certificate_image_uploaded and not certificate_text:
+            no_readable_text_reason = (
+                "Could not read text from uploaded certificate image: "
+                "no readable document text was detected."
+            )
+            if value:
+                score, reasons = check_certificate(
+                    value, extra, certificate_text, ocr_confidence
+                )
+                score = max(score, 45)
+                reasons.append(no_readable_text_reason)
+            else:
+                score, reasons = 45, [no_readable_text_reason]
+        else:
+            score, reasons = check_certificate(
+                value, extra, certificate_text, ocr_confidence
+            )
         if not value:
             value = "Certificate image scan"
 
@@ -920,7 +1132,9 @@ def api_check():
             if kind == "certificate"
             else "",
             "notice": (
-                "A risk score is an indicator, not proof. Checks use local rules and this app's local records."
+                "URL checks are local: this website is not contacted. The supplied official URL is compared by hostname only; a match does not prove the site is safe."
+                if kind == "url"
+                else "A risk score is an indicator, not proof. Checks use local rules and this app's local records."
             ),
         }
     )

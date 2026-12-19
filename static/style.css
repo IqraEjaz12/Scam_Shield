@@ -162,6 +162,8 @@ td { padding: 12px 14px; border-top: 1px solid #eff2f6; color: #647187; font-siz
 .form-control:focus, .filter-control:focus { border-color: #62cba0; box-shadow: 0 0 0 3px rgba(85,214,165,.12); }
 select.form-control { appearance: auto; }
 .form-group { margin-top: 0; }
+.official-url-box { margin-top: 3px; }
+.official-url-note { margin: 6px 0 0; color: #8692a4; font-size: .67rem; line-height: 1.5; }
 .scan-submit { width: 100%; margin-top: 22px; }
 .scan-submit span:last-child { font-size: 1rem; }
 .muted { color: #8390a3; }
@@ -263,6 +265,11 @@ select.form-control { appearance: auto; }
 .guidance-stat small { margin-top: 1px; color: #8995a7; font-size: .65rem; }
 .reports-list-panel > .panel-heading { padding-top: 19px; }
 .reports-list-panel td form { margin: 0; }
+.report-evidence-cell { min-width: 90px; }
+.report-evidence-cell img { width: 64px; height: 76px; border: 1px solid #e8edf2; border-radius: 6px; background: #f5f7fa; object-fit: cover; }
+.certificate-upload-box { margin-top: 14px; }
+.certificate-upload-box > label:first-child { margin-bottom: 7px; }
+.certificate-upload-box .privacy-note { line-height: 1.5; }
 .flash-stack { display: grid; gap: 8px; margin-bottom: 15px; }
 .flash-message { margin: 0; padding: 11px 14px; border: 1px solid #cfeadd; border-radius: 8px; background: #effaf4; color: #167b55; font-size: .76rem; }
 .flash-message.error { border-color: #f1d2d0; background: #fff4f3; color: #b3443e; }
