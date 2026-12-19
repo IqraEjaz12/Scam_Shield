@@ -7,10 +7,10 @@ Scam Shield is a Flask web app for checking suspicious website URLs, email addre
 ## Features
 
 - Check URLs for warning signs such as HTTP connections, numeric IP addresses, shortened links, unusual domains, and flagged keywords.
-- Review email addresses for format issues and signals such as disposable or free email providers.
+- Score malformed email formats as high risk and review valid addresses for signals such as disposable or free email providers. A format warning alone does not prove fraud.
 - Check internship certificate IDs against locally stored certificate records. You can also upload a certificate image for in-browser text recognition and review the extracted text before scanning.
 - See a risk score, verdict, and explanations for findings.
-- Save check history and submit or review community reports.
+- Save check history and submit, review, or delete community reports.
 - View dashboard statistics and recent activity.
 
 Checks use local heuristics and data saved in this app; they do not query an external threat-intelligence service. Scores are indicators and can produce false positives or miss scams.
@@ -57,6 +57,8 @@ The messages about HTTP and numeric IP addresses describe the **URL entered into
 See Render's [Flask deployment guide](https://render.com/docs/deploy-flask) and [custom domain guide](https://render.com/docs/custom-domains) for the current dashboard and DNS instructions.
 
 The deployment uses a separate database from your local `database.db`. Its check history and community reports are shared with visitors to the public site; there are no user accounts or per-user privacy controls. Do not submit passwords, payment details, private documents, or other sensitive information. Keep the persistent disk attached so saved data survives service restarts.
+
+Any visitor can delete a report from the Community reports page. Deletion is permanent.
 
 ## Keep the local website running on Windows
 

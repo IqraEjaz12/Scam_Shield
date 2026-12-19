@@ -805,7 +805,7 @@ def reports_page():
     if kind not in ("all", "url", "email", "certificate"):
         kind = "all"
     sql = (
-        "SELECT type, value, description, "
+        "SELECT id, type, value, description, "
         "datetime(created_at, 'localtime') AS created_at FROM reports WHERE 1 = 1"
     )
     params = []
@@ -827,6 +827,20 @@ def reports_page():
         selected_type=kind,
         search_query=query,
     )
+
+
+@app.post("/reports/<int:report_id>/delete")
+def delete_report(report_id):
+    with closing(get_db()) as conn:
+        cursor = conn.execute("DELETE FROM reports WHERE id = ?", (report_id,))
+        deleted = cursor.rowcount > 0
+        conn.commit()
+
+    if deleted:
+        flash("Report deleted.", "success")
+    else:
+        flash("Report was not found or has already been deleted.", "error")
+    return redirect(url_for("reports_page"))
 
 
 @app.route("/api/check", methods=["POST"])
@@ -860,14 +874,12 @@ def api_check():
     certificate_text = certificate_text.strip()
     if len(value) > 2048 or len(extra) > 120 or len(certificate_text) > 10000:
         return jsonify({"error": "The input exceeds the allowed length."}), 400
-    if kind == "email" and len(value) > 254:
-        return jsonify({"error": "Email addresses must be 254 characters or fewer."}), 400
     if kind == "url" and not value:
         return jsonify({"error": "Enter a website URL."}), 400
     if kind == "url" and parse_url(value)[0] is None:
         return jsonify({"error": "Enter a valid website URL."}), 400
-    if kind == "email" and not is_valid_email(value):
-        return jsonify({"error": "Enter a valid email address."}), 400
+    if kind == "email" and not value:
+        return jsonify({"error": "Enter an email address."}), 400
     if kind == "certificate" and len(value) > 100:
         return jsonify({"error": "The certificate ID is too long."}), 400
     if kind == "certificate" and not value and not certificate_text:

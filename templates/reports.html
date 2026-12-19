@@ -46,9 +46,9 @@
     <span class="result-count">{{ reports|length }} shown</span>
   </div>
   {% if reports %}
-  <div class="table-wrap"><table><thead><tr><th>REPORTED ITEM</th><th>TYPE</th><th>COMMUNITY NOTE</th><th>REPORTED AT</th></tr></thead><tbody>
+  <div class="table-wrap"><table><thead><tr><th>REPORTED ITEM</th><th>TYPE</th><th>COMMUNITY NOTE</th><th>REPORTED AT</th><th>ACTIONS</th></tr></thead><tbody>
     {% for report in reports %}
-    <tr><td class="value-cell">{{ report.value }}</td><td><span class="type-chip">{{ report.type }}</span></td><td class="description-cell">{{ report.description or 'No description provided' }}</td><td class="time-cell">{{ report.created_at }}</td></tr>
+    <tr><td class="value-cell">{{ report.value }}</td><td><span class="type-chip">{{ report.type }}</span></td><td class="description-cell">{{ report.description or 'No description provided' }}</td><td class="time-cell">{{ report.created_at }}</td><td><form method="post" action="{{ url_for('delete_report', report_id=report.id) }}" onsubmit="return confirm('Delete this report? This cannot be undone.');"><button class="button button-danger" type="submit">Delete</button></form></td></tr>
     {% endfor %}
   </tbody></table></div>
   {% else %}
